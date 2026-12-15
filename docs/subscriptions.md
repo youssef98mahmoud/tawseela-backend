@@ -9,7 +9,7 @@ Use a Stripe **test-mode** monthly recurring Price for EGP 150 (15000 minor unit
 - `BILLING_ENABLED=true`
 - `STRIPE_SECRET_KEY`: test secret key
 - `STRIPE_WEBHOOK_SECRET`: endpoint signing secret
-- `STRIPE_MONTHLY_PRICE_ID`: the recurring Price ID
+- `STRIPE_MONTHLY_PRICE_ID`: `price_1UmjY5IGywzN5ctQICQmUiMb` (test default; inclusive, electronically supplied services)
 - `BILLING_ALLOW_LIVE=false` (default)
 - `REQUIRE_SUBSCRIPTION=false` during isolated integration testing; `true` enables the server-side membership gate for offering and booking new rides.
 
@@ -37,7 +37,7 @@ Checkout idempotency keys are committed before external creation calls. Ambiguou
 
 Tests use disposable SQLite databases, synthetic signed events and a mocked Stripe transport. They verify ownership, repeated checkout, ambiguous retries, expired retry windows, disabled/live-mode guards, cancellation, renewal-state refresh, event replay/order, refund/dispute revocation, and unchanged ride credits. They do not establish successful external payments.
 
-Before enabling live payments: confirm payment-processor eligibility for the business, agree the membership offering and price, confirm the appropriate store billing route for that offering, configure real hosted webhooks, and run test-mode payment authentication, renewal failure, cancellation and restart persistence through actual devices. Set `BILLING_ALLOW_LIVE=true` only after those checks. This integration is not an App Store/Google Play billing approval or an in-app-purchase implementation.
+Before enabling live payments: confirm payment-processor eligibility for the business, agree the membership offering and price, confirm the appropriate store billing route for that offering, configure real hosted webhooks, and run test-mode payment authentication, renewal failure, cancellation and restart persistence through actual devices. New live checkout is blocked even with the live flag. Sandbox customers use a synthetic Cairo billing address for testing only. Before removing that guard collect and validate actual customer location, confirm tax registrations, and test invoice tax breakdowns. Use fresh sandbox users; reconcile old pending checkouts before switching plans. Stripe automatic tax is requested on new subscriptions; a completed calculation can still report not_collecting. Do not infer VAT registration from company incorporation. This integration is not an App Store/Google Play billing approval or an in-app-purchase implementation.
 
 The initial SQLite implementation serializes billing refreshes with bounded provider calls under a write lock. It is suitable for controlled single-instance staging, not a claim of production scale; load testing and moving provider synchronization out of long write transactions remain release work.
 
