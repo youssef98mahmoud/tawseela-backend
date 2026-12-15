@@ -195,3 +195,34 @@ def test_no_synthetic_address_in_live_mode(client, provider, monkeypatch):
     monkeypatch.setattr(Config, 'STRIPE_SECRET_KEY', 'sk_live_fixture')
     assert client.post('/api/v1/payments/subscription-intent', headers=headers('passenger')).status_code == 503
     assert not provider[1]
+
+
+@pytest.mark.parametrize('invoice', [
+    {'subscription': 'sub_test'},
+    {'parent': {'type': 'subscription_details',
+                'subscription_details': {'subscription': 'sub_test'}}},
+    {'parent': {'type': 'subscription_details',
+                'subscription_details': {'subscription': {'id': 'sub_test'}}}},
+])
+def test_invoice_webhook_persists_payment_and_failure_without_status_poll(client, provider, invoice):
+    sub, calls = provider
+    before = asyncio.run(balances())
+    assert client.post('/api/v1/payments/subscription-intent', headers=headers('passenger')).status_code == 200
+
+    async def stored_access():
+        async with AsyncSessionLocal() as db:
+            return billing.membership_response(await db.get(Membership, 'passenger'))['active']
+
+    paid(sub)
+    for kind, active in [('invoice.paid', True), ('invoice.payment_failed', False)]:
+        if not active:
+            sub['status'] = 'past_due'
+        event = {'id': 'evt_' + kind, 'livemode': False, 'type': kind,
+                 'data': {'object': invoice}}
+        raw, hs = signed_event(event)
+        assert client.post('/api/v1/payments/webhook', content=raw, headers=hs).status_code == 200
+        assert asyncio.run(stored_access()) is active
+        count = len(calls)
+        assert client.post('/api/v1/payments/webhook', content=raw, headers=hs).status_code == 200
+        assert len(calls) == count
+    assert asyncio.run(balances()) == before

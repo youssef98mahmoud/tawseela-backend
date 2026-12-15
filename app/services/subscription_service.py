@@ -200,13 +200,22 @@ def verify_event(payload, signature):
         raise HTTPException(400, 'Invalid webhook signature or event') from exc
 
 
+def invoice_subscription(invoice):
+    # Webhooks can use a different Stripe version than our pinned API client.
+    subscription = invoice.get('subscription')
+    parent = invoice.get('parent') or {}
+    if not subscription and parent.get('type') == 'subscription_details':
+        subscription = (parent.get('subscription_details') or {}).get('subscription')
+    return subscription.get('id') if isinstance(subscription, dict) else subscription
+
+
 async def webhook(event):
     event_type = event.get('type', '')
     obj = event.get('data', {}).get('object', {})
     if event_type.startswith('customer.subscription.'):
         subscription_id = obj.get('id')
     elif event_type.startswith('invoice.'):
-        subscription_id = obj.get('subscription')
+        subscription_id = invoice_subscription(obj)
     elif event_type in ('charge.refunded', 'charge.dispute.created', 'charge.dispute.closed'):
         charge = obj
         if event_type.startswith('charge.dispute.'):
@@ -218,7 +227,7 @@ async def webhook(event):
         if not isinstance(invoice_id, str):
             return {'received': True}
         invoice = await stripe_request('GET', 'invoices/' + invoice_id)
-        subscription_id = invoice.get('subscription')
+        subscription_id = invoice_subscription(invoice)
     else:
         return {'received': True}
     if not isinstance(subscription_id, str):

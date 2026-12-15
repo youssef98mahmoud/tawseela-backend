@@ -42,3 +42,11 @@ Before enabling live payments: confirm payment-processor eligibility for the bus
 The initial SQLite implementation serializes billing refreshes with bounded provider calls under a write lock. It is suitable for controlled single-instance staging, not a claim of production scale; load testing and moving provider synchronization out of long write transactions remain release work.
 
 References: https://docs.stripe.com/api/subscriptions/create?api-version=2024-06-20 ; https://docs.stripe.com/webhooks ; https://docs.stripe.com/api/idempotent_requests
+
+## Sandbox webhook verification
+
+Use the deployed HTTPS account backend, never the Flutter preview. Invoice events accept both
+`subscription` and `parent.subscription_details.subscription`. Keep the documented API pin:
+this compatibility change does not migrate the PaymentIntent or charge APIs.
+Confirm a signed invoice.paid delivery updates membership before the app polls for status.
+Replay the delivery and verify unchanged ride credits. Test failed renewal and cancellation too.
