@@ -11,6 +11,11 @@ async def subscription_intent(user=Depends(get_current_user)):
     return await billing.checkout(user.id)
 
 
+@router.post('/subscription-invoice')
+async def subscription_invoice(user=Depends(get_current_user)):
+    return await billing.checkout(user.id, hosted=True)
+
+
 @router.get('/subscription')
 async def subscription_status(user=Depends(get_current_user)):
     return await billing.status(user.id)

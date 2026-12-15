@@ -226,3 +226,22 @@ def test_invoice_webhook_persists_payment_and_failure_without_status_poll(client
         assert client.post('/api/v1/payments/webhook', content=raw, headers=hs).status_code == 200
         assert len(calls) == count
     assert asyncio.run(balances()) == before
+
+
+def test_hosted_invoice_reuses_checkout_and_excludes_payment_secret(client, provider):
+    sub, calls = provider
+    invoice = sub['latest_invoice']
+    url = 'https://invoice.stripe.com/i/test'
+    invoice.update(status='open', hosted_invoice_url=url)
+    path = '/api/v1/payments/subscription-invoice'
+    assert client.post(path).status_code == 401
+    for _ in range(2):
+        result = client.post(path, headers=headers('passenger')).json()
+        assert result['invoice_url'] == url and not result['active']
+        assert 'client_secret' not in result
+    assert sum(c[:2] == ('POST', 'subscriptions') for c in calls) == 1
+    invoice['hosted_invoice_url'] = 'https://invoice.stripe.com.example.org/i/test'
+    assert client.post(path, headers=headers('passenger')).status_code == 502
+    paid(sub)
+    result = client.post(path, headers=headers('passenger')).json()
+    assert result['active'] and 'invoice_url' not in result

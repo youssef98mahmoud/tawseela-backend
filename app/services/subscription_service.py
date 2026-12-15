@@ -89,7 +89,7 @@ async def status(user_id):
         return membership_response(row)
 
 
-async def checkout(user_id):
+async def checkout(user_id, *, hosted=False):
     configured()
     # The mobile app does not yet collect verified billing addresses.
     # Never send the sandbox fixture to live Stripe, even with a flag override.
@@ -154,6 +154,12 @@ async def checkout(user_id):
         if (invoice.get('currency') != 'egp' or invoice.get('amount_due') != 15000
                 or (invoice.get('automatic_tax') or {}).get('status') != 'complete'):
             raise HTTPException(409, 'Check invoice tax and total before paying')
+        if hosted:
+            url = invoice.get('hosted_invoice_url')
+            if (invoice.get('status') != 'open' or not isinstance(url, str)
+                    or not url.startswith('https://invoice.stripe.com/')):
+                raise HTTPException(502, 'Hosted invoice unavailable')
+            return {**result, 'invoice_url': url}
         intent = invoice.get('payment_intent') or {}
         secret = intent.get('client_secret') if isinstance(intent, dict) else None
         if not secret:
