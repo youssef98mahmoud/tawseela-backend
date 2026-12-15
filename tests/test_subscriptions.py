@@ -26,13 +26,13 @@ def provider(monkeypatch):
         'livemode': False, 'status': 'incomplete', 'current_period_end': int(time.time()) + 86400,
         'cancel_at_period_end': False,
         'items': {'data': [{'price': {'id': 'price_monthly'}, 'quantity': 1}]},
-        'latest_invoice': {'paid': False, 'currency': 'egp', 'amount_paid': 0,
+        'latest_invoice': {'paid': False, 'amount_due': 15000, 'automatic_tax': {'status': 'complete'}, 'currency': 'egp', 'amount_paid': 0,
                            'payment_intent': {'client_secret': 'pi_test_secret_test'}}}
     calls = []
     async def request(method, path, data=None, key=None):
         calls.append((method, path, data, key))
         if path.startswith('prices/'):
-            return {'active': True, 'livemode': False, 'unit_amount': 15000, 'currency': 'egp',
+            return {'active': True, 'tax_behavior': 'inclusive', 'product': {'tax_code': 'txcd_10000000'}, 'livemode': False, 'unit_amount': 15000, 'currency': 'egp',
                     'recurring': {'interval': 'month', 'interval_count': 1, 'usage_type': 'licensed'}}
         if path == 'customers': return {'id': 'cus_test'}
         if method == 'DELETE': sub['status'] = 'canceled'
@@ -76,6 +76,7 @@ def test_checkout_reuses_subscription_and_never_mints_credits(client, provider):
     creates = [c for c in calls if c[:2] == ('POST', 'subscriptions')]
     assert len(creates) == 1
     assert creates[0][2]['items[0][price]'] == 'price_monthly'
+    assert creates[0][2]['automatic_tax[enabled]'] == 'true'
     paid(sub)
     assert client.get('/api/v1/payments/subscription', headers=headers('passenger')).json()['active'] is True
     assert asyncio.run(balances()) == before
@@ -179,3 +180,18 @@ def test_ambiguous_checkout_after_idempotency_window_requires_reconciliation(cli
     asyncio.run(seed())
     assert client.post('/api/v1/payments/subscription-intent', headers=headers('passenger')).status_code == 409
     assert not [c for c in provider[1] if c[0] == 'POST']
+
+
+@pytest.mark.parametrize('patch', [{'amount_due': 17100}, {'automatic_tax': {'status': 'failed'}}])
+def test_bad_invoice_blocks_payment_sheet(client, provider, patch):
+    provider[0]['latest_invoice'].update(patch)
+    response = client.post('/api/v1/payments/subscription-intent', headers=headers('passenger'))
+    assert response.status_code == 409
+    assert 'client_secret' not in response.json()
+
+
+def test_no_synthetic_address_in_live_mode(client, provider, monkeypatch):
+    monkeypatch.setattr(Config, 'BILLING_ALLOW_LIVE', True)
+    monkeypatch.setattr(Config, 'STRIPE_SECRET_KEY', 'sk_live_fixture')
+    assert client.post('/api/v1/payments/subscription-intent', headers=headers('passenger')).status_code == 503
+    assert not provider[1]

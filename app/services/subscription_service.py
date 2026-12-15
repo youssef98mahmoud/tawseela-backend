@@ -91,6 +91,10 @@ async def status(user_id):
 
 async def checkout(user_id):
     configured()
+    # The mobile app does not yet collect verified billing addresses.
+    # Never send the sandbox fixture to live Stripe, even with a flag override.
+    if live_mode():
+        raise HTTPException(503, 'Live membership checkout is unavailable')
     # Persist the idempotency key BEFORE making external requests. An ambiguous
     # network failure must reuse it, including after this process restarts.
     async with credit_transaction() as db:
@@ -116,19 +120,24 @@ async def checkout(user_id):
         else:
             if int(time.time()) - row.checkout_started >= 23 * 3600:
                 raise HTTPException(409, 'Checkout requires payment-provider reconciliation before retrying')
-            price = await stripe_request('GET', 'prices/' + row.price_id)
+            price = await stripe_request('GET', 'prices/' + row.price_id + '?expand[]=product')
             recurring = price.get('recurring') or {}
             if (price.get('active') is not True or price.get('livemode') != live_mode()
+                    or price.get('tax_behavior') != 'inclusive'
+                    or not isinstance(price.get('product'), dict)
+                    or price['product'].get('tax_code') != 'txcd_10000000'
                     or price.get('unit_amount') != 15000 or price.get('currency') != 'egp'
                     or recurring.get('interval') != 'month' or recurring.get('interval_count') != 1
                     or recurring.get('usage_type') != 'licensed'):
                 raise HTTPException(503, 'Configure the EGP 150 monthly recurring price')
             if not row.customer_id:
                 customer = await stripe_request('POST', 'customers',
-                    {'metadata[user_id]': user.id}, key='customer-' + row.checkout_key)
+                    {'metadata[user_id]': user.id, 'address[country]': 'EG',
+                     'address[city]': 'Cairo', 'address[line1]': '1 Test Street'}, key='customer-' + row.checkout_key)
                 row.customer_id = customer['id']
             sub = await stripe_request('POST', 'subscriptions', {
                 'customer': row.customer_id, 'items[0][price]': row.price_id,
+                'automatic_tax[enabled]': 'true',
                 'items[0][quantity]': '1', 'payment_behavior': 'default_incomplete',
                 'payment_settings[save_default_payment_method]': 'on_subscription',
                 'payment_settings[payment_method_types][0]': 'card',
@@ -141,7 +150,11 @@ async def checkout(user_id):
             return {**result, 'client_secret': None}
         if row.status != 'incomplete':
             raise HTTPException(409, 'An existing subscription needs attention; check its status or cancel renewal')
-        intent = (sub.get('latest_invoice') or {}).get('payment_intent') or {}
+        invoice = sub.get('latest_invoice') or {}
+        if (invoice.get('currency') != 'egp' or invoice.get('amount_due') != 15000
+                or (invoice.get('automatic_tax') or {}).get('status') != 'complete'):
+            raise HTTPException(409, 'Check invoice tax and total before paying')
+        intent = invoice.get('payment_intent') or {}
         secret = intent.get('client_secret') if isinstance(intent, dict) else None
         if not secret:
             raise HTTPException(502, 'Subscription confirmation is temporarily unavailable')

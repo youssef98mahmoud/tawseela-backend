@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     REQUIRE_SUBSCRIPTION: bool = False
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
-    STRIPE_MONTHLY_PRICE_ID: str = ""
+    STRIPE_MONTHLY_PRICE_ID: str = "price_1UmjY5IGywzN5ctQICQmUiMb"
 
     model_config = SettingsConfigDict(
         env_file='.env',
