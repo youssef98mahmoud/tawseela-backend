@@ -11,7 +11,7 @@ from ..core.config import Config
 from ..core.dependencies import RoleChecker, get_current_user, get_db
 from ..core.redis import add_token_to_blacklist
 from ..core.token_bearer import AccessTokenBearer, RefreshTokenBearer
-from ..mails.send_mail import create_message, mail
+from ..mails.send_mail import create_message, deliver_account_email, mail
 from ..models import User
 from ..schemas import (
     ConfirmResetPasswordSchema,
@@ -96,7 +96,6 @@ async def login(user_data: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 async def create_user(
-    bg_task: BackgroundTasks,
     user: CreateUser = Depends(CreateUser.as_form),
     profile_image: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
@@ -105,7 +104,6 @@ async def create_user(
     Creates a new user account, uploads an optional profile image, and sends a verification email.
 
     Args:
-        bg_task (BackgroundTasks): FastAPI background task manager for sending emails asynchronously.
         user (CreateUser): User registration data, parsed from form input.
         profile_image (UploadFile, optional): Optional profile image file uploaded by the user.
         db (AsyncSession): SQLAlchemy asynchronous database session dependency.
@@ -132,10 +130,13 @@ async def create_user(
 
     message = create_message(
         recipients=[new_user.email],
-        subject="Verify your email",
+        subject="Verify your Tawseela email",
         template_body={"user_name": new_user.username, "verification_link": email_verification_link}
     )
-    bg_task.add_task(mail.send_message, message, template_name="email-verification.html")
+    if not await deliver_account_email(message, "email-verification.html"):
+        return JSONResponse(status_code=503, content={
+            "message": "Your account exists, but we couldn't send the email. Request a new verification link shortly."
+        })
 
 
     return JSONResponse(
@@ -150,7 +151,6 @@ async def create_user(
 @router.post("/request-verification-link")
 async def request_email_verification_link(
     user_email: RequestEmailVerificationSchema,
-    bg_task: BackgroundTasks,
     session: AsyncSession = Depends(get_db)
 ):
     """
@@ -158,7 +158,6 @@ async def request_email_verification_link(
 
     Args:
         user_email (RequestEmailVerificationSchema): The schema containing the user's email address.
-        bg_task (BackgroundTasks): FastAPI background task manager for sending emails asynchronously.
         session (AsyncSession, optional): Database session dependency.
     Raises:
         UserNotFoundException: If the user with the provided email does not exist.
@@ -189,13 +188,16 @@ async def request_email_verification_link(
     # Send email
     message = create_message(
         recipients=[email],
-        subject="Verify your email",
+        subject="Verify your Tawseela email",
         template_body={
             "user_name": user.username,
             "verification_link": verification_link
         }
     )
-    bg_task.add_task(mail.send_message, message, template_name="email-verification.html")
+    if not await deliver_account_email(message, "email-verification.html"):
+        return JSONResponse(status_code=503, content={
+            "message": "Your account exists, but we couldn't send the email. Request a new verification link shortly."
+        })
 
     return JSONResponse(
         status_code=200,
@@ -312,7 +314,7 @@ async def reset_password(user_email: ResetPasswordSchema, bg_task: BackgroundTas
             recipients=[user.email], subject="Reset your password",
             template_body={"user_name": user.username,
                 "reset_password_link": f"{Config.DOMAIN}/api/v1/auth/confirm-reset-password/{token}"})
-        bg_task.add_task(mail.send_message, message, template_name="reset_password.html")
+        bg_task.add_task(deliver_account_email, message, template_name="reset_password.html")
     return {"message": "If the account exists, password reset instructions have been sent."}
 
 
