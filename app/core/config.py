@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     REDIS_PORT: int
     REDIS_PASSWORD: Optional[str] = None
     DOMAIN: str
+    BREVO_API_KEY: Optional[SecretStr] = None
     MAIL_USERNAME: str
     MAIL_PASSWORD: str
     MAIL_FROM: str
